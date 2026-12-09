@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 import main
+from fastapi.testclient import TestClient
 
 
 class IntelligenceTests(unittest.TestCase):
@@ -138,6 +139,18 @@ class IntelligenceTests(unittest.TestCase):
         self.assertIn("creator_profile", response)
         self.assertIn("hashtag_intelligence", response)
         self.assertIn("audience_demographics", response)
+
+    def test_development_frontend_origin_passes_cors_preflight(self):
+        response = TestClient(main.app).options(
+            "/api/analyze-reel",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type"
+            }
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers.get("access-control-allow-origin"), "http://localhost:5173")
 
 
 if __name__ == "__main__":

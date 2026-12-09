@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 from apify_client import ApifyClient
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from twelvelabs import TwelveLabs
 from twelvelabs.types import (
@@ -20,6 +21,19 @@ from twelvelabs.types import (
 load_dotenv()
 
 app = FastAPI(title="Instagram Video Analyzer")
+frontend_origins = [
+    origin.strip() for origin in os.getenv(
+        "FRONTEND_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173"
+    ).split(",") if origin.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=frontend_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type"]
+)
 
 ACTOR_ID = "apify/instagram-reel-scraper"
 PROFILE_ACTOR_ID = "apify/instagram-profile-scraper"
