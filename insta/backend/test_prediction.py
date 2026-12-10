@@ -76,7 +76,10 @@ class PredictionTests(unittest.TestCase):
         sent_payload = provider.call_args.args[0]
         self.assertFalse(sent_payload["stream"])
         self.assertNotIn("response_format", sent_payload)
-        self.assertLess(len(sent_payload["messages"][0]["content"]), 5000)
+        self.assertLess(len(sent_payload["messages"][0]["content"]), 12000)
+        self.assertEqual(sent_payload["max_tokens"], 8192)
+        self.assertEqual(sent_payload["reasoning_effort"], "none")
+        self.assertIn('"recommended_topic"', sent_payload["messages"][0]["content"])
 
     def test_from_reel_endpoint_analyzes_once_then_generates_prediction(self):
         analysis_result = self.analysis
@@ -115,6 +118,19 @@ class PredictionTests(unittest.TestCase):
             response = self.client.post("/api/predictions/generate", json=self.request_json)
         self.assertEqual(response.status_code, 502)
         self.assertEqual(provider.call_count, 2)
+
+    def test_schema_invalid_prediction_gets_one_schema_guided_repair_retry(self):
+        invalid = valid_prediction()
+        del invalid["script"]["scenes"][0]["visual_instructions"]
+        with patch.dict("os.environ", prediction_env()), patch.object(
+            prediction_engine, "_request_completion",
+            side_effect=[self._mock_completion(invalid), self._mock_completion()]
+        ) as provider:
+            response = self.client.post("/api/predictions/generate", json=self.request_json)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(provider.call_count, 2)
+        repair = provider.call_args.args[0]["messages"][-1]["content"]
+        self.assertIn("script.scenes.0.visual_instructions", repair)
 
     def test_provider_timeout_retries_once_then_returns_504(self):
         with patch.dict("os.environ", prediction_env()), patch.object(

@@ -191,6 +191,9 @@ def _usage_summary(response: dict) -> dict[str, Optional[int]]:
 
 
 def _system_prompt() -> str:
+    response_schema = json.dumps(
+        PredictionResponse.model_json_schema(), ensure_ascii=False, separators=(",", ":")
+    )
     return (
         "You are a Reel content strategist. Return exactly one JSON object with keys: success, prediction_id, "
         "creator_context, content_strategy, script, upload_schedule, hashtag_strategy, improvements, "
@@ -213,7 +216,9 @@ def _system_prompt() -> str:
         "A script has title, duration_seconds, hook, scenes (scene_number, start_seconds, end_seconds, "
         "visual_instructions, spoken_dialogue_or_voiceover, on_screen_text, editing_and_transition_instructions), "
         "background_music_direction, caption, call_to_action. Strategy, schedule, hashtag groups, improvements, "
-        "and forecast must follow the field names and types shown in the task."
+        "and forecast must follow the exact JSON schema below. Do not omit required keys; use null only where "
+        "the schema permits it. Return no markdown or surrounding text.\n"
+        "JSON schema: " + response_schema
     )
 
 
@@ -275,8 +280,8 @@ def generate_prediction(request: PredictionRequest) -> PredictionResponse:
             "model": model,
             "messages": messages,
             "stream": False,
-            "max_tokens": 4096,
-            "reasoning_effort": os.getenv("PREDICTION_AI_REASONING_EFFORT", "medium").strip() or "medium",
+            "max_tokens": 8192,
+            "reasoning_effort": os.getenv("PREDICTION_AI_REASONING_EFFORT", "none").strip() or "none",
             "temperature": 0.2
         }
         try:
@@ -373,11 +378,12 @@ def generate_prediction(request: PredictionRequest) -> PredictionResponse:
             )
             return result
         except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError, ValidationError) as exc:
+            error_summary = _output_error_summary(exc)
             if attempt == 1:
                 logger.warning(
-                    "Prediction output invalid after retry: id=%s elapsed_ms=%d error_type=%s usage=%s",
+                    "Prediction output invalid after retry: id=%s elapsed_ms=%d error_type=%s issues=%s usage=%s",
                     request_id, int((time.monotonic() - started) * 1000), type(exc).__name__,
-                    json.dumps(usage)
+                    error_summary, json.dumps(usage)
                 )
                 raise PredictionOutputError("AI provider returned invalid structured prediction output.") from exc
             messages.append({
@@ -387,7 +393,20 @@ def generate_prediction(request: PredictionRequest) -> PredictionResponse:
             messages.append({
                 "role": "user",
                 "content": "The previous JSON did not match the required schema. Correct the JSON to match "
-                           "the schema exactly. Do not add commentary. Validation issue: " + str(exc)[:500]
+                           "the schema exactly. Do not add commentary. Validation issues: " + error_summary
             })
 
     raise PredictionOutputError("AI provider returned invalid structured prediction output.")
+
+
+def _output_error_summary(error: Exception) -> str:
+    """Return validation paths/messages without logging generated or user content."""
+    if isinstance(error, ValidationError):
+        issues = []
+        for item in error.errors(include_input=False)[:8]:
+            path = ".".join(str(part) for part in item.get("loc", ())) or "response"
+            issues.append(f"{path}: {item.get('msg', 'invalid value')}")
+        return "; ".join(issues) or "response did not match the required schema"
+    if isinstance(error, json.JSONDecodeError):
+        return f"invalid JSON at character {error.pos}"
+    return f"invalid provider response ({type(error).__name__})"
