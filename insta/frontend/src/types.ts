@@ -55,6 +55,7 @@ export interface CreatorProfile {
   is_private?: boolean | null;
   availability?: 'available' | 'partial' | 'unavailable' | string;
   missing_fields?: string[];
+  error?: string;
 }
 
 export interface Comment {
@@ -91,7 +92,13 @@ export interface AnalysisResponse {
     extracted_hashtags?: Array<string | { hashtag?: string; normalized?: string }>;
     categories?: Record<string, string[]>;
     main_content_niche?: string | null;
+    niche_evidence?: {
+      video_analysis_category?: string | null;
+      caption_used?: boolean;
+      hashtag_category_signals?: string[];
+    };
     suggested_hashtags?: string[];
+    suggestion_source?: string;
     trend_data_checked?: boolean;
     historical_frequency?: unknown;
   };
