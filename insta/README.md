@@ -41,3 +41,71 @@ npm run build
 ```
 
 No sanitized full analysis response was available as a fixture when this frontend was added, so the UI does not include fabricated demo results. Use **Load saved report** to open a real, sanitized JSON response from disk; it is parsed locally and labelled **Demo data** without calling Apify or TwelveLabs. Keep provider diagnostics and unnecessary personal data out of any fixture you share.
+
+## Reel prediction engine (backend)
+
+The prediction endpoint accepts a previously returned Reel analysis payload and creator questionnaire. It does not rerun Apify or TwelveLabs. There is no database or saved analysis lookup in this project; clients must pass `analysis` in the request. Optional `historical_analyses` can contain earlier response payloads. Numerical forecasts are forced to `null` until five usable Reel performance samples (the current analysis plus provided history) are available. Optional `posting_history` and `authorized_audience_activity_analytics` can supply account-specific timing evidence.
+
+Configure the prediction provider in `backend/.env` using `backend/.env.example`. The adapter uses the OpenAI-compatible Chat Completions API with non-streaming responses and validates JSON against Pydantic models. Set `PREDICTION_AI_BASE_URL`, `PREDICTION_AI_API_KEY`, and `PREDICTION_AI_MODEL`; `PREDICTION_AI_TIMEOUT_SECONDS` defaults to 120 (allowed: 1–300), and `PREDICTION_AI_REASONING_EFFORT` defaults to `medium` for NVIDIA NIM. No AI SDK dependency is added. Logs include prompt character count, elapsed time, and token usage when returned; prompts, API keys, comments, and creator context are not logged.
+
+Endpoint: `POST /api/predictions/generate`.
+
+For the one-submit flow, use `POST /api/predictions/from-reel` with an `instagram_url` and `creator_context`. The backend runs the existing Reel analysis once, immediately passes its result to the prediction engine, and returns both as `reel_analysis` and `prediction`. This avoids manually copying the analysis response. It still requires the Apify, TwelveLabs, and prediction-provider credentials to be configured.
+
+Example one-submit request:
+
+```json
+{
+  "instagram_url": "https://www.instagram.com/reel/REEL_ID/",
+  "creator_context": {
+    "niche": "Fitness",
+    "target_audience": "Busy beginners",
+    "primary_goal": "Increase engagement",
+    "content_language": "English",
+    "preferred_content_format": "Voiceover tutorial",
+    "audience_timezone": "Asia/Kolkata",
+    "available_resources": "Phone camera and resistance band",
+    "preferred_video_duration": 30
+  }
+}
+```
+
+Example request:
+
+```json
+{
+  "analysis": {
+    "success": true,
+    "instagram": {"views": 1200, "likes": 70, "comments": 8, "caption": "A short home workout #fitness", "hashtags": ["fitness"]},
+    "analysis": {"summary": "A short resistance band workout", "category": "Fitness", "scenes": [], "audio": {"transcript": "Start here"}},
+    "comments_data": {"comments": [{"text": "Helpful routine", "likes": 2}], "extracted": 1},
+    "creator_profile": {"followers_count": 850}
+  },
+  "creator_context": {
+    "niche": "independent fitness coaching",
+    "target_audience": "busy beginners who want short home workouts",
+    "primary_goal": "Increase engagement",
+    "content_language": "English",
+    "preferred_content_format": "voiceover tutorial",
+    "audience_location": "India",
+    "audience_timezone": "Asia/Kolkata",
+    "creator_experience": "Two years of coaching",
+    "posting_frequency": "Three Reels per week",
+    "available_resources": "phone camera, resistance band",
+    "preferred_video_duration": 30,
+    "content_style": "Practical and encouraging",
+    "additional_instructions": "Use beginner-friendly movements."
+  },
+  "historical_analyses": [],
+  "posting_history": [],
+  "authorized_audience_activity_analytics": null
+}
+```
+
+Optional timing evidence fields must only contain account data the caller is authorized to use. General timing estimates are returned with low confidence. No provider or AI model name is hardcoded in application logic.
+
+Run backend tests (including mocked prediction-provider cases) from `backend`:
+
+```bash
+../.venv/bin/python -m unittest -v test_intelligence.py test_prediction.py
+```

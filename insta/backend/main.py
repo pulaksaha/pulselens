@@ -11,6 +11,19 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from models.prediction import (
+    PredictionFromReelRequest,
+    PredictionFromReelResponse,
+    PredictionRequest,
+    PredictionResponse,
+)
+from services.prediction_engine import (
+    PredictionConfigurationError,
+    PredictionOutputError,
+    PredictionProviderError,
+    PredictionProviderTimeout,
+    generate_prediction,
+)
 from twelvelabs import TwelveLabs
 from twelvelabs.types import (
     AnalyzePromptV2,
@@ -243,6 +256,10 @@ def extract_reel(url: str):
     except HTTPException:
         raise
     except Exception as exc:
+        logger.error(
+            "Apify Reel extraction failed: actor_id=%s error_type=%s",
+            ACTOR_ID, type(exc).__name__
+        )
         raise HTTPException(
             502,
             f"Apify extraction failed: {str(exc)[:300]}"
@@ -357,6 +374,10 @@ def extract_comments(url: str, limit: int = COMMENTS_LIMIT):
     except HTTPException:
         raise
     except Exception as exc:
+        logger.error(
+            "Apify comment extraction failed: actor_id=%s error_type=%s",
+            COMMENT_ACTOR_ID, type(exc).__name__
+        )
         raise HTTPException(
             502,
             f"Apify comment extraction failed: {str(exc)[:300]}"
@@ -661,12 +682,12 @@ def analyze_video(video_url: str, transcript: str = None):
 
         raw_data = response.data
 
-        print("--- TWELVELABS DEBUG ---")
-        print(f"Finish reason: {getattr(response, 'finish_reason', 'unknown')}")
-        print(f"Provider error: {getattr(response, 'error', 'none')}")
-        print(f"Output length: {len(str(raw_data)) if raw_data else 0}")
-        print(f"Raw output preview: {str(raw_data)[:500]}")
-        print("------------------------")
+        logger.info(
+            "TwelveLabs analysis returned: finish_reason=%s output_length=%d provider_error=%s",
+            getattr(response, "finish_reason", "unknown"),
+            len(str(raw_data)) if raw_data else 0,
+            bool(getattr(response, "error", None))
+        )
 
         if isinstance(raw_data, str):
             analysis = json.loads(raw_data)
@@ -681,13 +702,16 @@ def analyze_video(video_url: str, transcript: str = None):
         }
 
     except json.JSONDecodeError as exc:
-        print(f"JSON decode error: {exc}")
-        print(f"Raw data that failed: {raw_data}")
+        logger.error(
+            "TwelveLabs returned invalid JSON: error_type=%s output_length=%d",
+            type(exc).__name__, len(str(raw_data)) if raw_data else 0
+        )
         raise HTTPException(
             502,
             "TwelveLabs returned invalid JSON."
         ) from exc
     except Exception as exc:
+        logger.error("TwelveLabs analysis failed: error_type=%s", type(exc).__name__)
         raise HTTPException(
             502,
             f"TwelveLabs analysis failed: {str(exc)[:300]}"
@@ -704,12 +728,16 @@ def home():
 
 @app.post("/api/analyze-reel")
 def analyze_reel(request: ReelRequest):
+    return analyze_reel_data(request.instagram_url)
 
-    validate_instagram_url(request.instagram_url)
+
+def analyze_reel_data(instagram_url: str):
+    """Run the existing extraction and video analysis pipeline exactly once."""
+    validate_instagram_url(instagram_url)
 
     # Stage 1: Extract Instagram video
-    reel, video_url = extract_reel(request.instagram_url)
-    comments_result = extract_comments(request.instagram_url, limit=COMMENTS_LIMIT)
+    reel, video_url = extract_reel(instagram_url)
+    comments_result = extract_comments(instagram_url, limit=COMMENTS_LIMIT)
     creator_profile = extract_creator_profile(reel)
     transcript = reel.get("transcript")
 
@@ -748,4 +776,79 @@ def analyze_reel(request: ReelRequest):
             "comments": comments_result["comments"],
             "diagnostics": comments_result["diagnostics"]
         }
+    }
+
+
+@app.post("/api/predictions/generate", response_model=PredictionResponse)
+def generate_reel_prediction(request: PredictionRequest):
+    """Generate a next-Reel plan from a previously returned analysis payload."""
+    try:
+        return generate_prediction(request)
+    except HTTPException:
+        raise
+    except PredictionConfigurationError as exc:
+        logger.error("Prediction provider configuration unavailable: %s", str(exc))
+        raise HTTPException(503, str(exc)) from exc
+    except PredictionProviderTimeout as exc:
+        logger.warning("Prediction provider timed out.")
+        raise HTTPException(504, str(exc)) from exc
+    except PredictionProviderError as exc:
+        logger.warning("Prediction provider request failed: %s", str(exc))
+        raise HTTPException(502, str(exc)) from exc
+    except PredictionOutputError as exc:
+        logger.warning("Prediction provider returned invalid structured output.")
+        raise HTTPException(502, str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Unexpected prediction engine failure.")
+        raise HTTPException(500, "Prediction generation failed.") from exc
+
+
+@app.post(
+    "/api/predictions/from-reel",
+    response_model=PredictionFromReelResponse
+)
+def analyze_reel_and_predict(request: PredictionFromReelRequest):
+    """Analyze one Reel and immediately generate a prediction from that result."""
+    reel_analysis = analyze_reel_data(request.instagram_url)
+    prediction_request = PredictionRequest(
+        analysis=reel_analysis,
+        creator_context=request.creator_context,
+        historical_analyses=request.historical_analyses,
+        posting_history=request.posting_history,
+        authorized_audience_activity_analytics=request.authorized_audience_activity_analytics
+    )
+    try:
+        prediction = generate_prediction(prediction_request)
+    except PredictionConfigurationError as exc:
+        logger.error("Prediction provider configuration unavailable: %s", str(exc))
+        raise HTTPException(503, detail={
+            "message": str(exc), "reel_analysis": reel_analysis,
+            "prediction_retry_endpoint": "/api/predictions/generate"
+        }) from exc
+    except PredictionProviderTimeout as exc:
+        logger.warning("Prediction provider timed out after Reel analysis completed.")
+        raise HTTPException(504, detail={
+            "message": str(exc), "reel_analysis": reel_analysis,
+            "prediction_retry_endpoint": "/api/predictions/generate"
+        }) from exc
+    except PredictionProviderError as exc:
+        logger.warning("Prediction provider failed after Reel analysis: %s", str(exc))
+        raise HTTPException(502, detail={
+            "message": str(exc), "reel_analysis": reel_analysis,
+            "prediction_retry_endpoint": "/api/predictions/generate"
+        }) from exc
+    except PredictionOutputError as exc:
+        logger.warning("Prediction provider returned invalid output after Reel analysis.")
+        raise HTTPException(502, detail={
+            "message": str(exc), "reel_analysis": reel_analysis,
+            "prediction_retry_endpoint": "/api/predictions/generate"
+        }) from exc
+    except Exception as exc:
+        logger.exception("Unexpected prediction failure after Reel analysis.")
+        raise HTTPException(500, "Prediction generation failed after Reel analysis.") from exc
+
+    return {
+        "success": True,
+        "reel_analysis": reel_analysis,
+        "prediction": prediction
     }
