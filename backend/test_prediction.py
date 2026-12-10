@@ -6,9 +6,9 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-import main
-from models.prediction import CreatorContext, PredictionRequest, ReelScript
-from services import prediction_engine
+import backend.main as main
+from backend.models.prediction import CreatorContext, PredictionRequest, ReelScript
+from backend.services import prediction_engine
 
 
 class PredictionTests(unittest.TestCase):

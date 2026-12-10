@@ -11,7 +11,7 @@ from uuid import uuid4
 import httpx
 from pydantic import ValidationError
 
-from models.prediction import PredictionRequest, PredictionResponse
+from backend.models.prediction import PredictionRequest, PredictionResponse
 
 logger = logging.getLogger(__name__)
 MIN_FORECAST_SAMPLES = 5

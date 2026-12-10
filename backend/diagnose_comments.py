@@ -4,7 +4,7 @@ import argparse
 import json
 import logging
 
-from main import COMMENTS_LIMIT, extract_comments
+from backend.main import COMMENTS_LIMIT, extract_comments
 
 
 DEFAULT_REEL_URL = "https://www.instagram.com/p/DfpVaW0OuL1/"

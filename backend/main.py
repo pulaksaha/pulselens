@@ -11,13 +11,13 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from models.prediction import (
+from backend.models.prediction import (
     PredictionFromReelRequest,
     PredictionFromReelResponse,
     PredictionRequest,
     PredictionResponse,
 )
-from services.prediction_engine import (
+from backend.services.prediction_engine import (
     PredictionConfigurationError,
     PredictionOutputError,
     PredictionProviderError,

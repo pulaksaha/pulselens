@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-import main
+import backend.main as main
 from fastapi.testclient import TestClient
 
 
