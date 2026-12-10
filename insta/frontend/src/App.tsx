@@ -7,6 +7,7 @@ import { EngagementSection } from './components/EngagementSection';
 import { HashtagSection } from './components/HashtagSection';
 import { ReportSkeleton } from './components/ReportSkeleton';
 import { EmptyState, PanelTitle } from './components/SectionPrimitives';
+import { PredictionSection } from './components/PredictionSection';
 import { SceneTimeline, VideoSection } from './components/VideoSection';
 import { analyzeReel, isInstagramReelUrl } from './lib/api';
 import { formatTime, safeHttpUrl } from './lib/metrics';
@@ -22,6 +23,7 @@ const navItems = [
   { id: 'audience', label: 'Audience signals', glyph: '◌' },
   { id: 'hashtags', label: 'Hashtags', glyph: '#' },
   { id: 'engagement', label: 'Engagement', glyph: '↗' },
+  { id: 'prediction', label: 'AI next Reel', glyph: '✦' },
 ];
 
 function App() {
@@ -33,6 +35,7 @@ function App() {
   const [activeNav, setActiveNav] = useState('overview');
   const [demoMode, setDemoMode] = useState(false);
   const [reportVersion, setReportVersion] = useState(0);
+  const [predictionFormVersion, setPredictionFormVersion] = useState(0);
   const demoFileInput = useRef<HTMLInputElement>(null);
   const reducedMotion = usePrefersReducedMotion();
 
@@ -162,6 +165,7 @@ function App() {
             setDemoMode(false);
             setError('');
             setUrl('');
+            setPredictionFormVersion((version) => version + 1);
             setActiveNav('overview');
             window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
           }}
@@ -370,6 +374,19 @@ function App() {
             {/* 7. Engagement Analytics */}
             <EngagementSection result={result} comments={comments} />
           </div>
+        )}
+
+        {!loading && (
+          <PredictionSection
+            key={predictionFormVersion}
+            initialUrl={url}
+            onAnalysis={(analysisResult) => {
+              setResult(analysisResult);
+              setDemoMode(false);
+              setSelectedScene(0);
+              setReportVersion((version) => version + 1);
+            }}
+          />
         )}
 
         <footer className="footer">

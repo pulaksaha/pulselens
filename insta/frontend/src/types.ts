@@ -118,3 +118,95 @@ export interface AnalysisResponse {
   };
   recommendations?: unknown;
 }
+
+export interface CreatorQuestionnaire {
+  niche: string;
+  target_audience: string;
+  primary_goal: string;
+  content_language: string;
+  preferred_content_format: string;
+  audience_timezone?: string;
+  available_resources?: string;
+  preferred_video_duration?: number;
+}
+
+export interface PredictionScene {
+  scene_number: number;
+  start_seconds: number;
+  end_seconds: number;
+  visual_instructions: string;
+  spoken_dialogue_or_voiceover: string;
+  on_screen_text: string;
+  editing_and_transition_instructions: string;
+}
+
+export interface PredictionResponse {
+  success: true;
+  prediction_id: string;
+  creator_context: CreatorQuestionnaire & Record<string, unknown>;
+  content_strategy: {
+    recommended_topic: string;
+    recommended_concept: string;
+    reason: string;
+    target_audience: string;
+    content_format: string;
+    suggested_duration_seconds: number;
+  };
+  script: {
+    title: string;
+    duration_seconds: number;
+    hook: string;
+    scenes: PredictionScene[];
+    background_music_direction: string;
+    caption: string;
+    call_to_action: string;
+  };
+  upload_schedule: {
+    timezone: string;
+    recommended_days: string[];
+    recommended_time_windows: Array<{
+      start_time: string;
+      end_time: string;
+      confidence: 'low' | 'medium' | 'high';
+      evidence_source: string;
+    }>;
+    reasoning: string;
+    confidence: 'low' | 'medium' | 'high';
+    evidence_source: string;
+  };
+  hashtag_strategy: {
+    primary: PredictionHashtag[];
+    niche: PredictionHashtag[];
+    discovery: PredictionHashtag[];
+    reasoning: string;
+  };
+  improvements: Array<{
+    area: string;
+    recommendation: string;
+    reason: string;
+    evidence_reference: string;
+  }>;
+  performance_forecast: {
+    status: 'available' | 'insufficient_historical_data';
+    estimated_views: { minimum: number; maximum: number } | null;
+    estimated_engagement_rate: { minimum: number; maximum: number } | null;
+    confidence: 'low' | 'medium' | 'high';
+    assumptions: string[];
+    evidence_used: string[];
+    explanation: string;
+  };
+  limitations: string[];
+}
+
+export interface PredictionHashtag {
+  hashtag: string;
+  reason: string;
+  relevance: string;
+  historical_performance_evidence: string | null;
+}
+
+export interface PredictionFromReelResponse {
+  success: true;
+  reel_analysis: AnalysisResponse;
+  prediction: PredictionResponse;
+}
